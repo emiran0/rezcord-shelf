@@ -1,0 +1,19 @@
+{
+  "name": "rezcord-shelf",
+  "version": "0.5.0",
+  "private": true,
+  "description": "Self-hosted 3D viewer for a Discogs vinyl collection and wantlist",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "demo": "node server.js --demo"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
+    "three": "^0.187.0"
+  }
+}

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="rezcord.shelf">
+  <title>rezcord.shelf</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/vendor/font/index.css">
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js" } }</script>
+</head>
+<body>
+  <canvas id="stage" aria-label="Record shelf"></canvas>
+
+  <header class="topbar" id="topbar">
+    <div class="bar" id="mainBar">
+      <div class="segmented" role="tablist" id="tabs">
+        <span class="thumb" aria-hidden="true"></span>
+        <button role="tab" data-tab="collection" aria-selected="true">Collection</button>
+        <button role="tab" data-tab="wantlist" aria-selected="false">Wishlist</button>
+      </div>
+      <div class="bar-actions">
+        <button class="round" id="queueBtn" aria-label="Party queue">
+          <svg viewBox="0 0 24 24"><path d="M4 6.5h11M4 11.5h11M4 16.5h6"/><circle cx="17" cy="17" r="2.6"/><path d="M19.6 17V7.5l2.4 1"/></svg>
+          <span class="badge" id="queueBadge" hidden></span>
+        </button>
+        <button class="round" id="searchBtn" aria-label="Search">
+          <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+        </button>
+        <button class="round" id="menuBtn" aria-label="Menu" aria-haspopup="menu">
+          <svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4" class="dot"/><circle cx="12" cy="12" r="1.4" class="dot"/><circle cx="18.5" cy="12" r="1.4" class="dot"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="bar search-bar" id="searchBar" hidden>
+      <label class="field">
+        <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+        <input id="search" type="search" placeholder="Artists, albums, labels" autocomplete="off" enterkeyhint="search">
+      </label>
+      <button class="text-btn" id="searchCancel">Cancel</button>
+    </div>
+  </header>
+
+  <div class="menu" id="menu" role="menu" hidden>
+    <div class="menu-user" id="menuUser" hidden></div>
+    <a class="menu-item" href="/dashboard" role="menuitem">
+      <span>Dashboard<small>Stats, listens and covers</small></span>
+      <svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></svg>
+    </a>
+    <button class="menu-item" id="viewToggle" role="menuitem">
+      <span id="viewToggleLabel">View as List</span>
+      <svg viewBox="0 0 24 24" class="ic-list"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.5" cy="6.5" r="1" class="dot"/><circle cx="4.5" cy="12" r="1" class="dot"/><circle cx="4.5" cy="17.5" r="1" class="dot"/></svg>
+      <svg viewBox="0 0 24 24" class="ic-flow"><rect x="7" y="5" width="10" height="14" rx="1.5"/><path d="M4.5 7.5v9M19.5 7.5v9"/></svg>
+    </button>
+    <div class="menu-sep"></div>
+    <div class="menu-label">Sort by</div>
+    <div id="sortOptions"></div>
+    <div class="menu-sep"></div>
+    <button class="menu-item admin-only" id="syncBtn" role="menuitem">
+      <span><span id="syncLabel">Sync with Discogs</span><small id="syncedAt"></small></span>
+      <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20.5V16h-4.5"/></svg>
+    </button>
+    <button class="menu-item" id="authBtn" role="menuitem">
+      <span id="authLabel">Sign in</span>
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>
+    </button>
+  </div>
+
+  <main class="list" id="list" hidden>
+    <div class="list-scroll" id="listScroll"><ul id="listItems"></ul></div>
+    <nav class="index" id="alphaIndex" aria-label="Jump to letter"></nav>
+  </main>
+
+  <section class="info" id="info">
+    <div class="info-text">
+      <div class="title" id="infoTitle"></div>
+      <div class="artist" id="infoArtist"></div>
+      <div class="meta" id="infoMeta"></div>
+    </div>
+    <div class="info-actions">
+      <button class="pill-btn listen admin-only" id="listenBtn" aria-label="Mark as listened">
+        <svg viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.8"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="1.8"/></svg>
+        <span id="listenCount"></span>
+      </button>
+      <button class="pill-btn request" id="requestBtn" aria-label="Request this record">
+        <svg viewBox="0 0 24 24"><path d="M4 6.5h11M4 11.5h11M4 16.5h7"/><path d="M18 13v7M14.5 16.5h7"/></svg>
+        <span id="requestLabel"></span>
+      </button>
+      <a class="pill-btn shop" id="shopBtn" target="_blank" rel="noopener" hidden>
+        <svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 11.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg>
+        <span id="shopLabel"></span>
+      </a>
+    </div>
+  </section>
+
+  <footer class="bottombar" id="bottombar">
+    <div class="scrub" id="scrub" role="slider" tabindex="0" aria-label="Scroll through records" aria-valuemin="1">
+      <div class="scrub-track"><div class="scrub-fill"></div></div>
+      <div class="scrub-needle" id="scrubNeedle"></div>
+    </div>
+  </footer>
+  <div class="scrub-chip" id="scrubChip" aria-hidden="true"></div>
+
+  <div class="scrim" id="scrim" hidden></div>
+
+  <aside class="sheet" id="panel" aria-hidden="true">
+    <div class="grabber" id="grabber"><span></span></div>
+    <button class="close" id="closeBtn" aria-label="Close">
+      <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg>
+    </button>
+    <div class="sheet-scroll" id="panelBody"></div>
+  </aside>
+
+  <aside class="sheet queue-sheet" id="queuePanel" aria-hidden="true">
+    <div class="grabber" id="queueGrabber"><span></span></div>
+    <button class="close" id="queueClose" aria-label="Close">
+      <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg>
+    </button>
+    <div class="sheet-scroll" id="queueBody"></div>
+  </aside>
+
+  <div class="dialog-backdrop" id="signin" hidden>
+    <form class="dialog" id="signinForm" autocomplete="on">
+      <h3>Admin sign in</h3>
+      <p>For logging listens, managing the queue and changing covers.</p>
+      <input name="username" id="siUser" placeholder="Username" autocomplete="username" autocapitalize="none" required>
+      <input name="password" id="siPass" type="password" placeholder="Password" autocomplete="current-password" required>
+      <div class="dialog-error" id="siError" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" class="text-btn" id="siCancel">Cancel</button>
+        <button type="submit" class="primary-btn" id="siSubmit">Sign in</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="spinner"></div>
+    <p id="overlayText">Loading…</p>
+  </div>
+  <div class="toast" id="toast" hidden><span id="toastText"></span><button id="toastAction" hidden></button></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

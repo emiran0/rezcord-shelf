@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- rezcord.shelf: a record rising out of its (square) sleeve, standing on a shelf -->
+  <rect width="512" height="512" rx="112" fill="#0e0e10"/>
+  <!-- record -->
+  <circle cx="256" cy="176" r="128" fill="#18181b"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="3">
+    <circle cx="256" cy="176" r="112"/><circle cx="256" cy="176" r="96"/><circle cx="256" cy="176" r="80"/><circle cx="256" cy="176" r="64"/>
+  </g>
+  <path d="M178 96a112 112 0 0 1 54-24" fill="none" stroke="#ffffff" stroke-opacity=".24" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="256" cy="176" r="42" fill="#fa2d48"/>
+  <circle cx="256" cy="176" r="7" fill="#0e0e10"/>
+  <!-- sleeve -->
+  <rect x="134" y="214" width="244" height="244" rx="10" fill="#f2f0ec"/>
+  <rect x="134" y="214" width="244" height="9" rx="4.5" fill="#d9d6cf"/>
+  <!-- shelf -->
+  <rect x="72" y="458" width="368" height="12" rx="6" fill="#3a3a3f"/>
+</svg>

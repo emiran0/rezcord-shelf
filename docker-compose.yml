@@ -1,0 +1,18 @@
+services:
+  rezcord-shelf:
+    image: ghcr.io/emiran0/rezcord-shelf:latest
+    container_name: rezcord-shelf
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      DISCOGS_USERNAME: ${DISCOGS_USERNAME}
+      DISCOGS_TOKEN: ${DISCOGS_TOKEN}
+      ADMIN_USERS: ${ADMIN_USERS}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      SYNC_INTERVAL_HOURS: ${SYNC_INTERVAL_HOURS:-12}
+    volumes:
+      - rezcord-data:/data
+
+volumes:
+  rezcord-data:
