@@ -2,15 +2,26 @@ name: Build & publish image
 
 # Every push to main publishes ghcr.io/<owner>/rezcord-shelf:latest
 # (plus a short-sha tag); pushing a tag like v0.6.0 also publishes :0.6.0.
+#
+# Safety net: GitHub sometimes drops push events (e.g. during an Actions or
+# webhooks outage), so the build never starts. Every hour a scheduled run checks
+# whether the image for main's latest commit exists, and builds it if not.
 on:
   push:
     branches: [main]
     tags: ['v*']
+  schedule:
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
   packages: write
+
+# A push and a catch-up run for the same commit never build twice at once.
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -18,17 +29,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # amd64 for regular PCs/servers, arm64 for a Raspberry Pi or similar
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Scheduled runs only build when main's latest commit has no image yet.
+      - id: check
+        run: |
+          tag="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA::7}"
+          if [ "${{ github.event_name }}" = schedule ] && docker buildx imagetools inspect "$tag" >/dev/null 2>&1; then
+            echo "$tag is already published; nothing to do."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # amd64 for regular PCs/servers, arm64 for a Raspberry Pi or similar
+      - if: steps.check.outputs.build == 'true'
+        uses: docker/setup-qemu-action@v3
+      - if: steps.check.outputs.build == 'true'
+        uses: docker/setup-buildx-action@v3
+
       - id: meta
+        if: steps.check.outputs.build == 'true'
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
@@ -37,7 +62,8 @@ jobs:
             type=semver,pattern={{version}}
             type=sha,format=short
 
-      - uses: docker/build-push-action@v6
+      - if: steps.check.outputs.build == 'true'
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
