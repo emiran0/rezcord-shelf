@@ -84,7 +84,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 const shelf = new THREE.Group();
 scene.add(shelf);
-const view = { W: 1, H: 1, size: 300, wpp: 0.005, portrait: true, safeTop: 0, side: 5 };
+const view = { W: 1, H: 1, size: 300, wpp: 0.005, portrait: true, safeTop: 0, side: 5, headroom: 1 };
 
 // Layout is computed in screen pixels (so the cover lines up with the HTML
 // title block underneath it) and converted to world units.
@@ -119,6 +119,8 @@ function resize() {
   const compH = size * (1 + peekVis) + gap + infoH;
   const free = H - top - bottom - compH;
   const coverTop = top + Math.max(8, free * 0.45) + size * peekVis;
+  // room above the peeking record for extra LPs stacked upward (world units)
+  view.headroom = Math.max(0, Math.max(8, free * 0.45) - 10) * view.wpp;
   const coverCX = view.portrait ? W / 2 : W / 2 - size * 0.2;
   shelf.position.set((coverCX - W / 2) * view.wpp, (H / 2 - (coverTop + size / 2)) * view.wpp, 0);
 
@@ -235,10 +237,10 @@ function evictTextures() {
 }
 
 // =================================================================== sleeves
-const sleeveGeo = new THREE.BoxGeometry(S, S, 0.03);
+const D = 0.06;           // sleeve thickness: wide enough to show a printed spine (fits 4 discs)
+const sleeveGeo = new THREE.BoxGeometry(S, S, D);
 const shadowGeo = new THREE.PlaneGeometry(S * 1.6, S * 1.6);
 const sleeveFaceGeo = new THREE.PlaneGeometry(S, S);
-const edgeMat = new THREE.MeshBasicMaterial({ color: 0xdedee3 });
 const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.22, depthWrite: false });
 const live = new Map(); // item index -> sleeve object
 const pool = [];        // recycled sleeves: no allocation/GC while scrolling fast
@@ -246,11 +248,11 @@ const pool = [];        // recycled sleeves: no allocation/GC while scrolling fa
 const scheme = { dim: 0.02, back: 0.75, gloss: 0.1 };
 function applyScheme() {
   const dark = darkMQ.matches;
-  edgeMat.color.set(dark ? 0x2c2c2e : 0xdedee3);
   shadowMat.opacity = dark ? 0 : 0.22;
   scheme.dim = dark ? 0.09 : 0.02;
   scheme.back = dark ? 0.35 : 0.75;
   scheme.gloss = dark ? 0.16 : 0.1;
+  for (const o of live.values()) if (!o.spineRGB) drawSpine(o);
 }
 darkMQ.addEventListener?.('change', applyScheme);
 applyScheme();
@@ -271,26 +273,92 @@ const glareBase = canvasTex(512, 512, (g, w, h) => {
 });
 glareBase.wrapS = glareBase.wrapT = THREE.ClampToEdgeWrapping;
 
+// The sleeve's left/right edges are a printed spine: the cover's average colour
+// with "Artist · Title" running top to bottom, like a record on a real shelf.
+const SPINE_W = 64, SPINE_H = Math.round(SPINE_W * S / D);
+const placeholderRGB = () => (darkMQ.matches ? [44, 44, 46] : [222, 222, 227]);
+
+function fitText(g, text, max) {
+  if (g.measureText(text).width <= max) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) {
+    const m = (lo + hi + 1) >> 1;
+    if (g.measureText(`${text.slice(0, m).trimEnd()}…`).width <= max) lo = m; else hi = m - 1;
+  }
+  return lo ? `${text.slice(0, lo).trimEnd()}…` : '';
+}
+
+function drawSpine(o) {
+  const g = o.spineCanvas.getContext('2d'), w = SPINE_W, h = SPINE_H;
+  const rgb = o.spineRGB || placeholderRGB();
+  g.fillStyle = `rgb(${rgb.join(',')})`;
+  g.fillRect(0, 0, w, h);
+  // Folded-cardboard shading: darker at both creases, a faint highlight down the middle.
+  const fold = g.createLinearGradient(0, 0, w, 0);
+  fold.addColorStop(0, 'rgba(0,0,0,0.3)');
+  fold.addColorStop(0.2, 'rgba(0,0,0,0)');
+  fold.addColorStop(0.5, 'rgba(255,255,255,0.07)');
+  fold.addColorStop(0.8, 'rgba(0,0,0,0)');
+  fold.addColorStop(1, 'rgba(0,0,0,0.3)');
+  g.fillStyle = fold;
+  g.fillRect(0, 0, w, h);
+  o.rim.color.setRGB(...rgb.map((v) => (v / 255) * 0.8), THREE.SRGBColorSpace);
+
+  const item = o.item;
+  if (!item) { o.spineTex.needsUpdate = true; return; }
+  const light = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255 > 0.58;
+  const ink = light ? '29,29,31' : '255,255,255';
+  const font = (wt) => `${wt} ${Math.round(w * 0.4)}px "Plus Jakarta Sans Variable", system-ui, sans-serif`;
+  const pad = w * 0.9, room = h - pad * 2, gap = w * 0.35;
+
+  g.save();
+  g.translate(w / 2, 0);
+  g.rotate(Math.PI / 2); // text runs top to bottom, read with the head tilted right
+  g.textBaseline = 'middle';
+  g.font = font(800);
+  const artist = fitText(g, cleanArtist(item.artist).toUpperCase(), room * 0.55);
+  const aw = g.measureText(artist).width;
+  g.fillStyle = `rgba(${ink},0.92)`;
+  g.fillText(artist, pad, 1);
+  g.font = font(500);
+  const title = fitText(g, item.title || '', room - aw - gap);
+  g.fillStyle = `rgba(${ink},0.7)`;
+  g.fillText(title, pad + aw + gap, 1);
+  g.restore();
+  o.spineTex.needsUpdate = true;
+}
+
+// Spines drawn before the web font finished loading used the fallback font.
+document.fonts?.ready.then(() => { for (const o of live.values()) drawSpine(o); });
+
 function createSleeve() {
   const front = new THREE.MeshBasicMaterial({ map: placeholderTex() });
   const back = new THREE.MeshBasicMaterial({ map: placeholderTex() });
-  const mesh = new THREE.Mesh(sleeveGeo, [edgeMat, edgeMat, edgeMat, edgeMat, front, back]);
+  const spineCanvas = document.createElement('canvas');
+  spineCanvas.width = SPINE_W; spineCanvas.height = SPINE_H;
+  const spineTex = new THREE.CanvasTexture(spineCanvas);
+  spineTex.colorSpace = THREE.SRGBColorSpace;
+  spineTex.anisotropy = ANISO;
+  const spine = new THREE.MeshBasicMaterial({ map: spineTex });
+  const rim = new THREE.MeshBasicMaterial({ color: 0xdedee3 }); // top and bottom edges
+  // BoxGeometry face order: +x, -x, +y, -y, +z (front), -z (back)
+  const mesh = new THREE.Mesh(sleeveGeo, [spine, spine, rim, rim, front, back]);
   const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-  shadow.position.set(0, -S * 0.05, -0.035);
+  shadow.position.set(0, -S * 0.05, -D / 2 - 0.02);
   shadow.renderOrder = -1;
   const glareTex = glareBase.clone();
   glareTex.needsUpdate = true;
   const glare = new THREE.MeshBasicMaterial({ map: glareTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 });
   const glareMesh = new THREE.Mesh(sleeveFaceGeo, glare);
-  glareMesh.position.z = 0.0155;
+  glareMesh.position.z = D / 2 + 0.0005;
   const stickerMat = new THREE.MeshBasicMaterial({ map: stickerTex('WANT') });
   const sticker = new THREE.Mesh(stickerGeo, stickerMat);
-  sticker.position.set(S * 0.37, S * 0.37, 0.017);
+  sticker.position.set(S * 0.37, S * 0.37, D / 2 + 0.002);
   sticker.rotation.z = -0.22;
   sticker.visible = false;
   const group = new THREE.Group();
   group.add(shadow, mesh, glareMesh, sticker);
-  return { group, mesh, front, back, glare, sticker, stickerMat, gen: 0 };
+  return { group, mesh, front, back, spine, rim, spineCanvas, spineTex, spineRGB: null, glare, sticker, stickerMat, gen: 0 };
 }
 
 // Wishlist sleeves wear a round record-store price sticker: the lowest price
@@ -328,6 +396,9 @@ function makeSleeve(i) {
   o.url = null;
   o.hasTex = false;
   o.front.map = o.back.map = placeholderTex();
+  // Tint the spine straight away if this cover's colour is already known.
+  o.spineRGB = texCache.get(artUrl(o.item, 'sm'))?.color || null;
+  drawSpine(o);
   o.sticker.visible = isWishlist();
   if (o.sticker.visible) o.stickerMat.map = stickerTex(stickerLabel(o.item));
   shelf.add(o.group);
@@ -344,6 +415,7 @@ function setCover(o, url) {
     if (!t || o.gen !== gen || (o.url !== url && o.hasTex)) return;
     o.hasTex = true;
     o.front.map = o.back.map = t;
+    if (!o.spineRGB && e.color) { o.spineRGB = e.color; drawSpine(o); }
     if (o.i === state.focus && isSettled()) drawLabelFor(o);
   };
   e.tex ? apply(e.tex) : e.promise.then(apply);
@@ -422,14 +494,33 @@ function drawLabelFor(o) {
   drawRecordLabel(e.tex.image, e.color);
 }
 
+// Multi-LP releases slide out one disc per LP, fanned to the right behind the
+// first one: DISC_STEP apart, so you can count them without them drifting off.
+const MAX_DISCS = 4;
+const DISC_STEP = S * 0.1;
+const DISC_GAP = 0.014; // spacing through the sleeve's thickness
+// Vinyl count from Discogs formats such as "2× Vinyl" (several entries add up).
+function discCount(item) {
+  let n = 0;
+  for (const f of item?.formats || []) {
+    const m = /^(?:(\d+)× )?Vinyl$/i.exec(f);
+    if (m) n += Number(m[1] || 1);
+  }
+  return clamp(n || 1, 1, MAX_DISCS);
+}
+
 const recordHolder = new THREE.Group();
 const recordMat = new THREE.MeshBasicMaterial({ map: recordTex });
-const record = new THREE.Mesh(
-  new THREE.CylinderGeometry(R, R, 0.012, 128, 1),
-  [new THREE.MeshBasicMaterial({ color: 0x0a0a0a }), recordMat, recordMat],
-);
-record.rotation.x = Math.PI / 2; // cap faces the camera; spin around local Y
-recordHolder.add(record);
+const discGeo = new THREE.CylinderGeometry(R, R, 0.012, 128, 1);
+const discEdgeMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
+const discs = Array.from({ length: MAX_DISCS }, () => {
+  const group = new THREE.Group();
+  const mesh = new THREE.Mesh(discGeo, [discEdgeMat, recordMat, recordMat]);
+  mesh.rotation.x = Math.PI / 2; // cap faces the camera; spin around local Y
+  group.add(mesh);
+  recordHolder.add(group);
+  return { group, mesh };
+});
 
 // A static highlight that stays put while the disc spins underneath it.
 if (CanvasRenderingContext2D.prototype.createConicGradient) {
@@ -440,12 +531,13 @@ if (CanvasRenderingContext2D.prototype.createConicGradient) {
     g.fillStyle = cg;
     g.beginPath(); g.arc(c, c, c - 2, 0, Math.PI * 2); g.arc(c, c, c * LABEL_R, 0, Math.PI * 2, true); g.fill();
   });
-  const shine = new THREE.Mesh(
-    new THREE.PlaneGeometry(R * 2, R * 2),
-    new THREE.MeshBasicMaterial({ map: shineTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
-  );
-  shine.position.z = 0.0075;
-  recordHolder.add(shine);
+  const shineGeo = new THREE.PlaneGeometry(R * 2, R * 2);
+  const shineMat = new THREE.MeshBasicMaterial({ map: shineTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  for (const d of discs) {
+    const shine = new THREE.Mesh(shineGeo, shineMat);
+    shine.position.z = 0.0075;
+    d.group.add(shine);
+  }
 }
 let recOut = 0;
 let spin = 0;
@@ -472,7 +564,9 @@ function detailPose() {
   const { W, H, wpp } = view;
   const panel = $('#panel');
   // owned: sleeve + record pulled out (~1.55 sleeve widths); wishlist: just the sleeve
-  const comp = isWishlist() ? 1.1 : 1.55, shift = isWishlist() ? 0 : 0.27;
+  // each extra LP fans out another DISC_STEP to the right
+  const extra = isWishlist() ? 0 : (discCount(state.items[state.focus]) - 1) * (DISC_STEP / S);
+  const comp = isWishlist() ? 1.1 : 1.55 + extra, shift = isWishlist() ? 0 : 0.27 + extra / 2;
   let size, cx, cy;
   if (view.portrait) {
     const t0 = view.safeTop + 16, b0 = H - panel.offsetHeight - 18;
@@ -559,6 +653,7 @@ function frame(now) {
     o.group.scale.setScalar(sc);
     o.front.color.setScalar(b);
     o.back.color.setScalar(b * scheme.back);
+    o.spine.color.setScalar(b * 0.94); // edges sit slightly in shade next to the cover
     if (o.sticker.visible) o.stickerMat.color.setScalar(b);
     // sheen: rests just off the cover's top-left corner, sweeps across as it turns/scrolls
     o.glare.map.offset.x = clamp(0.62 + d * 0.55 + ry * 0.12, -1, 1.2);
@@ -578,7 +673,21 @@ function frame(now) {
     recordHolder.position.y = e * lerp(view.portrait ? S * PEEK : 0, 0, t);
     const targetSpin = settled ? lerp(0.5, 3.49, t) : 0; // 3.49 rad/s ≈ 33⅓ rpm
     spin += (targetSpin - spin) * (1 - Math.exp(-dt * 2));
-    record.rotation.y -= spin * dt;
+    // Extra LPs fan out the way the record slides: upward on the portrait
+    // shelf, to the right in landscape and in the album sheet.
+    const n = discCount(fo.item);
+    const up = view.portrait ? 1 - t : 0;
+    const len = Math.hypot(1 - up, up) || 1;
+    // portrait: never let the top disc run into the top bar on short screens
+    const stepY = n > 1 ? Math.min(DISC_STEP, view.headroom / (n - 1)) : 0;
+    const sx = ((1 - up) / len) * DISC_STEP, sy = (up / len) * lerp(DISC_STEP, stepY, up);
+    discs.forEach((d, k) => {
+      d.group.visible = k < n;
+      if (k >= n) return;
+      // first disc in front, the rest stacked behind it inside the sleeve
+      d.group.position.set(e * k * sx, e * k * sy, ((n - 1) / 2 - k) * DISC_GAP);
+      d.mesh.rotation.y -= spin * dt;
+    });
   } else if (recordHolder.parent) {
     recordHolder.parent.remove(recordHolder);
   }
