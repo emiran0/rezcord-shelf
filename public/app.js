@@ -44,6 +44,14 @@ const isWishlist = () => state.tab === 'wantlist';
 // The saved sort, unless it doesn't apply to this tab (then Artist).
 const activeSort = () => ((isWishlist() ? COLLECTION_ONLY_SORTS : WISHLIST_ONLY_SORTS).has(state.sort) ? 'artist' : state.sort);
 
+// One-time move of settings saved under the old "crate." prefix.
+for (const k of ['tab', 'sort.v2', 'mode', 'focus']) {
+  const old = localStorage.getItem(`crate.${k}`);
+  if (old === null) continue;
+  if (localStorage.getItem(`rezcord.${k}`) === null) localStorage.setItem(`rezcord.${k}`, old);
+  localStorage.removeItem(`crate.${k}`);
+}
+
 const state = {
   lib: { collection: [], wantlist: [] },
   listens: {},
@@ -51,8 +59,8 @@ const state = {
   me: { user: null, admin: false },
   demo: false,
   updatedAt: null,
-  tab: localStorage.getItem('crate.tab') || 'collection',
-  sort: SORTS[localStorage.getItem('crate.sort.v2')] ? localStorage.getItem('crate.sort.v2') : 'artist',
+  tab: localStorage.getItem('rezcord.tab') || 'collection',
+  sort: SORTS[localStorage.getItem('rezcord.sort.v2')] ? localStorage.getItem('rezcord.sort.v2') : 'artist',
   query: '',
   items: [],
   pos: 0,
@@ -61,7 +69,7 @@ const state = {
   detail: false,
   detailT: 0,
   queueOpen: false,
-  mode: localStorage.getItem('crate.mode') === 'list' ? 'list' : '3d',
+  mode: localStorage.getItem('rezcord.mode') === 'list' ? 'list' : '3d',
 };
 const isAdmin = () => state.me.admin;
 
@@ -597,7 +605,7 @@ function onSettle() {
   if (f < 0 || !state.items[f]) return;
   if (!isSettled()) { settleTimer = setTimeout(onSettle, 150); return; }
   const item = state.items[f];
-  localStorage.setItem('crate.focus', String(item.id));
+  localStorage.setItem('rezcord.focus', String(item.id));
   const o = live.get(f);
   if (o) setCover(o, artUrl(item, 'lg')); // full-resolution artwork for the focused record
   loadRelease(item.id).catch(() => {});
@@ -901,7 +909,7 @@ $('#queueBody').addEventListener('click', async (e) => {
     }
     // tap a row: show that record
     const id = Number(row.dataset.id);
-    if (state.tab !== 'collection') { state.tab = 'collection'; localStorage.setItem('crate.tab', 'collection'); }
+    if (state.tab !== 'collection') { state.tab = 'collection'; localStorage.setItem('rezcord.tab', 'collection'); }
     if (state.query) closeSearch();
     rebuild(id);
     const i = state.items.findIndex((x) => x.id === id);
@@ -1113,7 +1121,7 @@ $('#listItems').addEventListener('click', (e) => {
 
 function setMode(mode) {
   state.mode = mode;
-  localStorage.setItem('crate.mode', mode);
+  localStorage.setItem('rezcord.mode', mode);
   document.body.classList.toggle('list-mode', mode === 'list');
   $('#list').hidden = mode !== 'list';
   $('#viewToggleLabel').textContent = mode === 'list' ? 'View as 3D Shelf' : 'View as List';
@@ -1486,7 +1494,7 @@ $('#requestBtn').addEventListener('click', () => { const it = state.items[state.
 document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => {
   if (state.tab === b.dataset.tab) return;
   state.tab = b.dataset.tab;
-  localStorage.setItem('crate.tab', state.tab);
+  localStorage.setItem('rezcord.tab', state.tab);
   if (state.detail) closeDetail();
   rebuild();
 }));
@@ -1538,7 +1546,7 @@ $('#sortOptions').addEventListener('click', (e) => {
   const b = e.target.closest('[data-sort]');
   if (!b) return;
   state.sort = b.dataset.sort;
-  localStorage.setItem('crate.sort.v2', state.sort);
+  localStorage.setItem('rezcord.sort.v2', state.sort);
   closeMenu();
   rebuild(currentId());
 });
@@ -1692,7 +1700,7 @@ async function boot() {
       $('#overlayText').textContent = `Couldn’t reach Discogs: ${lib.error}`;
       return;
     }
-    const savedId = Number(localStorage.getItem('crate.focus')) || undefined;
+    const savedId = Number(localStorage.getItem('rezcord.focus')) || undefined;
     applyLibrary(lib, savedId);
     setMode(state.mode);
     overlay.hidden = true;
